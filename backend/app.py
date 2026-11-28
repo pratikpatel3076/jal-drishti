@@ -20,8 +20,7 @@ CHART_DIR = Path(__file__).parent / "static" / "charts"
 CHART_DIR.mkdir(parents=True, exist_ok=True)
 
 df = None
-USE_OPENAI = False
-openai = None
+groq_client = None
 
 def load_data():
     global df
@@ -41,29 +40,46 @@ def load_data():
         df['date'] = pd.to_datetime(df['date'], errors='coerce')
         df['year'] = df['date'].dt.year
 
-def init_openai():
-    global USE_OPENAI, openai
-    api_key = os.getenv("OPENAI_API_KEY", "")
+def init_groq():
+    global groq_client
+    api_key = os.getenv("GROQ_API_KEY", "")
     if api_key:
-        try:
-            import openai as _openai
-            openai = _openai
-            openai.api_key = api_key
-            USE_OPENAI = True
-            print("OpenAI enabled (GPT-3.5-turbo)")
-        except ImportError:
-            print("OpenAI package not installed; falling back to TF-IDF")
+        from groq import Groq
+        groq_client = Groq(api_key=api_key)
+        print("Groq enabled (llama-3.3-70b-versatile)")
+    else:
+        print("No GROQ_API_KEY found; using template responses only")
 
 def parse_query(query: str):
     years = [int(y) for y in re.findall(r'(19\d{2}|20\d{2})', query)]
     place = None
-    tokens = query.split()
-    for kw in ['at', 'in']:
-        if kw in tokens:
-            idx = tokens.index(kw)
-            if idx + 1 < len(tokens):
-                place = tokens[idx + 1]
+    # Remove years from query to avoid false matches
+    clean = re.sub(r'(19|20)\d{2}', '', query)
+    # Try bigrams and trigrams before single tokens
+    tokens = clean.split()
+    candidates = []
+    for n in (3, 2, 1):
+        for i in range(len(tokens) - n + 1):
+            candidates.append(' '.join(tokens[i:i+n]))
+    # Use the full candidate list against known locations
+    if df is not None:
+        known = (
+            df['district_name'].dropna().unique().tolist()
+            + df['station_name'].dropna().unique().tolist()
+        )
+        for candidate in candidates:
+            match = difflib.get_close_matches(candidate, known, n=1, cutoff=0.7)
+            if match:
+                place = candidate
                 break
+    # Fallback: word after "in" or "at"
+    if not place:
+        for kw in ['in', 'at']:
+            if kw in tokens:
+                idx = tokens.index(kw)
+                if idx + 1 < len(tokens):
+                    place = tokens[idx + 1]
+                    break
     return {'raw': query, 'place': place, 'years': years}
 
 def match_place(place: str):
@@ -146,27 +162,28 @@ def trend_lookup(place: str, year_from: int, year_to: int):
         f"- Overall Trend: {overall_trend}\n"
         f"- Total Change: {total_change:+.2f} meters\n"
         f"- Average Level: {avg_level:.2f} meters\n"
-        f"- Highest Level: {max_level:.2f} meters ({years[values.index(max_level)]})\n"
-        f"- Lowest Level: {min_level:.2f} meters ({years[values.index(min_level)]})\n\n"
+        f"- Highest Level: {max_level:.2f} meters ({years[values.index(max(values))]})\n"
+        f"- Lowest Level: {min_level:.2f} meters ({years[values.index(min(values))]})\n\n"
         + "\n".join([f"- {year}: {value:.2f}m" for year, value in zip(years, values)])
     )
     return f"/api/charts/{fname}", response
 
-def generate_ai_response(query: str, intent: str) -> str:
-    if not USE_OPENAI or openai is None:
+def generate_ai_response(query: str, data_context: str) -> str:
+    if groq_client is None:
         return None
     try:
-        resp = openai.ChatCompletion.create(
-            model="gpt-3.5-turbo",
+        resp = groq_client.chat.completions.create(
+            model="llama-3.3-70b-versatile",
             messages=[
-                {"role": "system", "content": "You are Jal Drishti AI, a groundwater analysis assistant. Answer concisely using provided data. The dataset covers Indian groundwater levels from 2018-2020 (CGWB)."},
-                {"role": "user", "content": f"Query: {query}. Intent: {intent}. Provide a helpful response about groundwater."}
+                {"role": "system", "content": "You are Jal Drishti AI, a groundwater analysis assistant for India. Use the provided data context to answer. Be concise and factual. Dataset: CGWB 2018-2020."},
+                {"role": "user", "content": f"Query: {query}\n\nData: {data_context}"}
             ],
             temperature=0.2,
-            max_tokens=200
+            max_tokens=300
         )
         return resp.choices[0].message.content.strip()
-    except Exception:
+    except Exception as e:
+        print(f"Groq error: {e}")
         return None
 
 def handle_query(query: str):
@@ -182,7 +199,7 @@ def handle_query(query: str):
         chart, answer = trend_lookup(place, years[0], years[1])
     else:
         return {"answer": "Please specify a year or year range. Example: 'Water level in Mumbai in 2020' or 'Trends in Delhi from 2018 to 2020'.", "chart_url": None, "ai_insights": False}
-    ai_answer = generate_ai_response(query, "point_lookup" if len(years) == 1 else "trend_lookup")
+    ai_answer = generate_ai_response(query, answer)
     if ai_answer:
         return {"answer": ai_answer, "chart_url": chart, "ai_insights": True}
     return {"answer": answer, "chart_url": chart, "ai_insights": False}
@@ -214,13 +231,13 @@ def serve_chart(filename):
 def health():
     return jsonify({
         "status": "ok",
-        "openai": USE_OPENAI,
+        "groq": groq_client is not None,
         "data_loaded": df is not None
     })
 
 if __name__ == "__main__":
     load_data()
-    init_openai()
+    init_groq()
     print(f"Data loaded: {df is not None}")
-    print(f"OpenAI: {'enabled' if USE_OPENAI else 'disabled (TF-IDF fallback)'}")
+    print(f"Groq: {'enabled' if groq_client is not None else 'disabled (template responses)'}")
     app.run(host="0.0.0.0", port=5000, debug=True)
