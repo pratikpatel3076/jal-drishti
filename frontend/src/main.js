@@ -1,3 +1,5 @@
+import { marked } from 'marked';
+
 const form = document.getElementById('input-form');
 const input = document.getElementById('query-input');
 const messages = document.getElementById('messages');
@@ -82,7 +84,7 @@ form.addEventListener('submit', async (e) => {
     const data = await res.json();
     removeTyping();
 
-    let html = data.answer.replace(/\n/g, '<br>');
+    let html = marked.parse(data.answer);
 
     if (data.chart_url) {
       html += `<br><img src="${data.chart_url}" alt="Trend chart">`;
