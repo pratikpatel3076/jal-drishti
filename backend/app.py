@@ -1,6 +1,5 @@
 import os
 import re
-import io
 import json
 import difflib
 from pathlib import Path
@@ -16,6 +15,7 @@ app = Flask(__name__)
 CORS(app, resources={r"/api/*": {"origins": "*"}})
 
 DATA_PATH = Path(__file__).parent / "ingres_clone.json"
+SAMPLE_DATA_PATH = Path(__file__).parent / "data" / "sample_data.json"
 CHART_DIR = Path(__file__).parent / "static" / "charts"
 CHART_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -24,10 +24,13 @@ groq_client = None
 
 def load_data():
     global df
-    if not DATA_PATH.exists():
-        print(f"WARNING: Data file not found at {DATA_PATH}")
+    path = DATA_PATH if DATA_PATH.exists() else SAMPLE_DATA_PATH
+    if not path.exists():
+        print("WARNING: No data file found (ingres_clone.json or sample_data.json)")
         return
-    with open(DATA_PATH, "r", encoding="utf-8") as f:
+    if path == SAMPLE_DATA_PATH:
+        print("INFO: ingres_clone.json not found — loading sample_data.json (demo mode)")
+    with open(path, "r", encoding="utf-8") as f:
         data = json.load(f)
     if isinstance(data, list):
         df = pd.DataFrame(data)
@@ -232,7 +235,8 @@ def health():
     return jsonify({
         "status": "ok",
         "groq": groq_client is not None,
-        "data_loaded": df is not None
+        "data_loaded": df is not None,
+        "demo_mode": df is not None and not DATA_PATH.exists()
     })
 
 if __name__ == "__main__":
