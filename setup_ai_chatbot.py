@@ -56,8 +56,8 @@ def create_env():
         print(f"OK: {env_path} already exists")
         return True
     with open(env_path, "w") as f:
-        f.write("OPENAI_API_KEY=sk-your_key_here\nDEFAULT_LANGUAGE=EN\n")
-    print(f"OK: {env_path} created (please add your OpenAI key)")
+        f.write("GROQ_API_KEY=sk-your_key_here\nDEFAULT_LANGUAGE=EN\n")
+    print(f"OK: {env_path} created (please add your GROQ_API_KEY)")
     return True
 
 def check_data():
