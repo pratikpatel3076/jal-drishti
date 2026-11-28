@@ -174,3 +174,14 @@ dmypy.json
 # Cython debug symbols
 cython_debug/
 
+# Data
+backend/ingres_clone.json
+backend/data/ingres_clone.json
+
+# Generated charts
+backend/static/charts/
+
+# Environment
+.env
+backend/.env
+
