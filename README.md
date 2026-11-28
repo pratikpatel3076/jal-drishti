@@ -55,8 +55,8 @@ The dataset is historical and static. Predictions are extrapolative trend estima
 - Multi-year trend analysis with chart generation (matplotlib)
 - TF-IDF + cosine similarity location matching (difflib)
 
-### AI (requires OpenAI API key)
-- GPT-3.5-turbo response generation (default when key is set)
+### AI (requires Groq API key)
+- Groq (llama-3.3-70b-versatile) response generation (default when key is set)
 - Context-aware explanations and insights
 - Graceful fallback to TF-IDF when no API key is configured
 
@@ -94,8 +94,8 @@ The dataset is historical and static. Predictions are extrapolative trend estima
 Create `backend/.env`:
 
 ```env
-OPENAI_API_KEY=sk-...   # Required for GPT-3.5 responses
-DEFAULT_LANGUAGE=EN     # EN, HI, BN, TE, TA, GU
+GROQ_API_KEY=gsk_...    # Required for AI responses (get free key at console.groq.com)
+DEFAULT_LANGUAGE=EN     # English only (multilingual planned)
 ```
 
 Without an API key, the backend uses TF-IDF matching for location lookup and returns template-based responses.
@@ -126,7 +126,7 @@ Without an API key, the backend uses TF-IDF matching for location lookup and ret
 ### `GET /api/health`
 
 ```json
-{ "status": "ok", "openai": true, "data_loaded": true }
+{ "status": "ok", "groq": true, "data_loaded": true }
 ```
 
 ---
