@@ -2,6 +2,7 @@ import os
 import re
 import json
 import difflib
+import threading
 from pathlib import Path
 
 import pandas as pd
@@ -21,6 +22,8 @@ CHART_DIR.mkdir(parents=True, exist_ok=True)
 
 df = None
 groq_client = None
+# pyplot keeps one shared "current figure", so only one chart may be drawn at a time.
+chart_lock = threading.Lock()
 
 def load_data():
     global df
@@ -130,6 +133,8 @@ def trend_lookup(place: str, year_from: int, year_to: int):
     sub = df[(df['year'] >= year_from) & (df['year'] <= year_to) & ((df['district_name'] == m) | (df['station_name'] == m))]
     if sub.empty:
         return None, f"No water level data available for {m} between {year_from} and {year_to}."
+    # A district can have many stations: compare yearly averages, not one well with another.
+    sub = sub.groupby('year', as_index=False)['currentlevel'].mean()
     years = sub['year'].tolist()
     values = sub['currentlevel'].tolist()
     min_level = min(values)
@@ -146,17 +151,18 @@ def trend_lookup(place: str, year_from: int, year_to: int):
         overall_trend = "slightly declining"
     else:
         overall_trend = "relatively stable"
-    plt.figure(figsize=(8, 5))
-    plt.plot(years, values, marker='o', linewidth=2, markersize=6, color='#2563eb')
-    plt.xlabel("Year", fontsize=12)
-    plt.ylabel("Water Level (meters)", fontsize=12)
-    plt.title(f"Water Level Trend at {m} ({year_from}-{year_to})", fontsize=14, fontweight='bold')
-    plt.grid(True, alpha=0.3)
-    plt.tight_layout()
-    fname = f"{m.replace(' ', '_')}_trend_{year_from}_{year_to}.png"
-    chart_path = CHART_DIR / fname
-    plt.savefig(chart_path, dpi=300, bbox_inches='tight')
-    plt.close()
+    with chart_lock:
+        plt.figure(figsize=(8, 5))
+        plt.plot(years, values, marker='o', linewidth=2, markersize=6, color='#2563eb')
+        plt.xlabel("Year", fontsize=12)
+        plt.ylabel("Water Level (meters)", fontsize=12)
+        plt.title(f"Water Level Trend at {m} ({year_from}-{year_to})", fontsize=14, fontweight='bold')
+        plt.grid(True, alpha=0.3)
+        plt.tight_layout()
+        fname = f"{m.replace(' ', '_')}_trend_{year_from}_{year_to}.png"
+        chart_path = CHART_DIR / fname
+        plt.savefig(chart_path, dpi=300, bbox_inches='tight')
+        plt.close()
     response = (
         f"**Water Level Trend Analysis for {m} ({year_from}-{year_to})**\n\n"
         f"- **Location:** {m}\n"
@@ -199,7 +205,7 @@ def handle_query(query: str):
     if len(years) == 1:
         chart, answer = point_lookup(place, years[0])
     elif len(years) >= 2:
-        chart, answer = trend_lookup(place, years[0], years[1])
+        chart, answer = trend_lookup(place, min(years), max(years))
     else:
         return {"answer": "Please specify a year or year range. Example: 'Water level in Mumbai in 2020' or 'Trends in Delhi from 2018 to 2020'.", "chart_url": None, "ai_insights": False}
     ai_answer = generate_ai_response(query, answer)
@@ -244,4 +250,4 @@ if __name__ == "__main__":
     init_groq()
     print(f"Data loaded: {df is not None}")
     print(f"Groq: {'enabled' if groq_client is not None else 'disabled (template responses)'}")
-    app.run(host="0.0.0.0", port=5000, debug=True)
+    app.run(host="0.0.0.0", port=5000, debug=os.getenv("FLASK_DEBUG") == "1")
